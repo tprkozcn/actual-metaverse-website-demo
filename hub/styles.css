@@ -362,12 +362,14 @@ body.logo-settled .header-brand {
   max-inline-size: 40ch;
 }
 
-.gate-btn {
+.pill-btn.gate-btn {
   min-inline-size: 224px;
   min-block-size: 48.8px;
   padding: 11.5px 25.6px;
   font-size: 14.4px;
+  font-weight: 400;
   letter-spacing: 0.03em;
+  line-height: 1.2;
 }
 
 .download-rows {
