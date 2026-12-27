@@ -4,39 +4,47 @@ import {
   signNonce,
   validateIdentityCode,
 } from "./identity-crypto.js";
+import { generateIdCardPngBlob } from "./id-card-generator.js";
 
-const API_BASE = "https://actual-metaverse.toprakozcanmusic.workers.dev";
-const SESSION_KEY = "am_user_session_token";
+const API_BASE = "https://actual-metaverse-app.toprakozcanmusic.workers.dev";
+const HUB_TOKEN_KEY = "am_hub_token";
+const HUB_KEY_KEY = "am_hub_key";
 
 const openBtn = document.getElementById("open-auth-btn");
+const openLoginBtn = document.getElementById("open-login-btn");
 const dialog = document.getElementById("auth-dialog");
-const closeBtn = document.getElementById("auth-close-btn");
-
 const choiceLoginBtn = document.getElementById("auth-choice-login");
 const choiceRegisterBtn = document.getElementById("auth-choice-register");
+const choiceBackBtn = document.getElementById("auth-choice-back");
 const confirmCancelBtn = document.getElementById("auth-confirm-cancel");
 const confirmOkBtn = document.getElementById("auth-confirm-ok");
 
 const generatedCodeEl = document.getElementById("auth-generated-code");
 const downloadTxtBtn = document.getElementById("auth-download-txt");
 const createNoteEl = document.getElementById("auth-create-note");
-const createBackBtn = document.getElementById("auth-create-back");
-const createEnterBtn = document.getElementById("auth-create-enter");
+
+const cardPreviewImg = document.getElementById("auth-card-preview");
+const downloadCardBtn = document.getElementById("auth-download-card");
+const readyCloseBtn = document.getElementById("auth-ready-close");
+const readyHubLink = document.getElementById("auth-ready-hub");
 
 const codeInput = document.getElementById("auth-code-input");
 const restoreNoteEl = document.getElementById("auth-restore-note");
 const restoreBackBtn = document.getElementById("auth-restore-back");
 const restoreEnterBtn = document.getElementById("auth-restore-enter");
-
-const doneHeadingEl = document.getElementById("auth-done-heading");
-const donePlayerIdEl = document.getElementById("auth-done-player-id");
-const doneNoteEl = document.getElementById("auth-done-note");
-const doneCloseBtn = document.getElementById("auth-done-close");
+const hubPlayerIdEl = document.getElementById("auth-hub-player-id");
 
 const errorEl = document.getElementById("auth-error");
 
 let pendingNewCode = "";
+let pendingPlayerId = "";
+let pendingCardBlob = null;
+let pendingCardUrl = "";
+let registeredInDb = false;
+let lastAuthResult = null;
 let downloaded = false;
+let cardDownloaded = false;
+let openedDirectlyForLogin = false;
 let busy = false;
 
 if (openBtn && dialog) {
@@ -84,34 +92,73 @@ if (openBtn && dialog) {
   }
 
   function clearCreateFlow() {
+    if (pendingCardUrl) {
+      URL.revokeObjectURL(pendingCardUrl);
+      pendingCardUrl = "";
+    }
+    pendingCardBlob = null;
+    if (cardPreviewImg) cardPreviewImg.removeAttribute("src");
     pendingNewCode = "";
+    pendingPlayerId = "";
+    registeredInDb = false;
+    lastAuthResult = null;
     downloaded = false;
+    cardDownloaded = false;
     generatedCodeEl.textContent = "---- · ---- · ---- · ----";
+    createNoteEl.textContent = "This key is never saved on the server. Download the key file to continue.";
+    downloadTxtBtn.disabled = false;
     downloadTxtBtn.textContent = "Download .txt";
-    createNoteEl.textContent = "Download the key file before continuing. It is never saved on the server.";
-    createEnterBtn.disabled = true;
+    downloadCardBtn.disabled = false;
+    downloadCardBtn.textContent = "Download PNG";
   }
 
   async function refreshActionStates() {
-    createEnterBtn.disabled = busy || !pendingNewCode || !downloaded;
+    downloadTxtBtn.disabled = busy || !pendingNewCode;
+    downloadCardBtn.disabled = busy || !pendingNewCode || !pendingPlayerId;
     const raw = codeInput.value.trim();
     if (!raw) {
       restoreEnterBtn.disabled = true;
       restoreNoteEl.textContent = "Enter the key from your saved .txt file.";
       return;
     }
-    const check = await validateIdentityCode(raw);
-    restoreEnterBtn.disabled = busy || !check.ok;
-    restoreNoteEl.textContent = check.ok ? "Key format verified." : check.reason || "Invalid key format.";
+    const valid = await validateIdentityCode(raw);
+    restoreEnterBtn.disabled = busy || !valid;
+    restoreNoteEl.textContent = valid ? "Key format verified." : "Invalid key format.";
   }
 
   async function startCreateFlow() {
     clearCreateFlow();
-    const { formatted } = await generateIdentityCode();
+    const formatted = await generateIdentityCode();
+    const { publicKeyHex, privateKey, playerId } = await deriveKeypairFromCode(formatted);
     pendingNewCode = formatted;
+    pendingPlayerId = playerId;
     generatedCodeEl.textContent = formatted;
     showPanel("create");
     await refreshActionStates();
+
+    // Register player in DB immediately when the identity key becomes visible
+    try {
+      const challenge = await apiPost("/api/auth/challenge", { publicKeyHex });
+      const signatureHex = await signNonce(privateKey, challenge.nonceHex);
+      const result = await apiPost("/api/auth/verify", {
+        publicKeyHex,
+        nonceHex: challenge.nonceHex,
+        signatureHex,
+        mode: "create",
+      });
+      if (result.player?.playerId) {
+        pendingPlayerId = result.player.playerId;
+      }
+      if (result.token || result.sessionToken) {
+        sessionStorage.setItem(HUB_TOKEN_KEY, result.token || result.sessionToken);
+      }
+      sessionStorage.setItem(HUB_KEY_KEY, formatted);
+      lastAuthResult = result;
+      registeredInDb = true;
+      window.dispatchEvent(new Event("am:stats-refresh"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not register identity.");
+    }
   }
 
   async function apiPost(path, payload) {
@@ -145,17 +192,27 @@ if (openBtn && dialog) {
         mode,
       });
 
-      if (result.sessionToken) {
-        localStorage.setItem(SESSION_KEY, result.sessionToken);
-      }
-
-      doneHeadingEl.textContent = result.isNew ? "Identity Created" : "Identity Verified";
-      donePlayerIdEl.textContent = result.player?.playerId || challenge.playerId || "-";
-      doneNoteEl.textContent = result.isNew
-        ? "Your anonymous key is registered. Keep your .txt file safe."
-        : "Your Ed25519 signature has been verified.";
-      showPanel("done");
       window.dispatchEvent(new Event("am:stats-refresh"));
+      if (mode === "login") {
+        const token = result.token || result.sessionToken || "";
+        if (token) {
+          sessionStorage.setItem(HUB_TOKEN_KEY, token);
+        }
+        if (rawCode) {
+          sessionStorage.setItem(HUB_KEY_KEY, rawCode);
+        }
+        sessionStorage.setItem("am_hub_logo_intro", "1");
+        if (hubPlayerIdEl) {
+          hubPlayerIdEl.textContent = result.player?.playerId || challenge.playerId || "-";
+        }
+        showPanel("hub-ready");
+        return;
+      }
+      openBtn.innerHTML =
+        '<span>Registered</span><svg class="check-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 8.5L6.3 11.8L13 4.5"></path></svg>';
+      openBtn.classList.add("is-registered");
+      openBtn.disabled = true;
+      closeModal();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {
@@ -166,6 +223,7 @@ if (openBtn && dialog) {
   }
 
   openBtn.addEventListener("click", () => {
+    openedDirectlyForLogin = false;
     clearCreateFlow();
     codeInput.value = "";
     showPanel("choice");
@@ -177,6 +235,23 @@ if (openBtn && dialog) {
     document.body.style.overflow = "hidden";
     choiceRegisterBtn.focus();
   });
+
+  if (openLoginBtn) {
+    openLoginBtn.addEventListener("click", async () => {
+      openedDirectlyForLogin = true;
+      clearCreateFlow();
+      codeInput.value = "";
+      showPanel("restore");
+      if (typeof dialog.showModal === "function") {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute("open", "");
+      }
+      document.body.style.overflow = "hidden";
+      await refreshActionStates();
+      codeInput.focus();
+    });
+  }
 
   function closeModal() {
     if (dialog.classList.contains("is-closing")) return;
@@ -194,8 +269,9 @@ if (openBtn && dialog) {
     }, 210);
   }
 
-  closeBtn.addEventListener("click", closeModal);
-  doneCloseBtn.addEventListener("click", closeModal);
+  if (choiceBackBtn) {
+    choiceBackBtn.addEventListener("click", closeModal);
+  }
   dialog.addEventListener("cancel", (e) => {
     e.preventDefault();
     closeModal();
@@ -229,16 +305,14 @@ if (openBtn && dialog) {
     downloadTxtBtn.focus();
   });
 
-  createBackBtn.addEventListener("click", () => {
-    clearCreateFlow();
-    showPanel("choice");
-    choiceRegisterBtn.focus();
-  });
-
   restoreBackBtn.addEventListener("click", () => {
     codeInput.value = "";
+    if (openedDirectlyForLogin) {
+      closeModal();
+      return;
+    }
     showPanel("choice");
-    choiceLoginBtn.focus();
+    choiceLoginBtn?.focus();
   });
 
   codeInput.addEventListener("input", () => {
@@ -246,11 +320,16 @@ if (openBtn && dialog) {
     refreshActionStates();
   });
 
-  downloadTxtBtn.addEventListener("click", () => {
-    if (!pendingNewCode) return;
+  function triggerTxtDownload() {
+    const playerIdValue = pendingPlayerId || "-";
     const content = [
       "actual-metaverse",
-      `Identity key: ${pendingNewCode}`,
+      "",
+      "player id:",
+      playerIdValue,
+      "",
+      "identity key:",
+      pendingNewCode,
       "",
       "This key is never stored on the server. If lost, it cannot be recovered.",
       "",
@@ -260,16 +339,101 @@ if (openBtn && dialog) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "actual-metaverse-key.txt";
+    a.download = `actual-metaverse-${playerIdValue}.txt`;
+    a.style.display = "none";
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
     downloaded = true;
-    downloadTxtBtn.textContent = "Downloaded";
-    createNoteEl.textContent = "Key file saved. Keep it somewhere safe.";
-    refreshActionStates();
+  }
+
+  async function ensureCardPreview() {
+    if (!pendingNewCode || !pendingPlayerId) return null;
+    if (pendingCardBlob && pendingCardUrl) {
+      if (cardPreviewImg) cardPreviewImg.src = pendingCardUrl;
+      return pendingCardBlob;
+    }
+    const blob = await generateIdCardPngBlob({
+      playerId: pendingPlayerId,
+      secretCode: pendingNewCode,
+      createdDate: new Date(),
+    });
+    pendingCardBlob = blob;
+    pendingCardUrl = URL.createObjectURL(blob);
+    if (cardPreviewImg) cardPreviewImg.src = pendingCardUrl;
+    return blob;
+  }
+
+  downloadTxtBtn.addEventListener("click", async () => {
+    if (!pendingNewCode) return;
+    triggerTxtDownload();
+    showPanel("id-card");
+    try {
+      await ensureCardPreview();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate ID card PNG.");
+    }
+    downloadCardBtn.focus();
   });
 
-  createEnterBtn.addEventListener("click", () => submitAuth("create", createEnterBtn, "Enter"));
-  restoreEnterBtn.addEventListener("click", () => submitAuth("login", restoreEnterBtn, "Sign In"));
+  downloadCardBtn.addEventListener("click", async () => {
+    if (!pendingNewCode || !pendingPlayerId) return;
+    setError("");
+    downloadCardBtn.disabled = true;
+    downloadCardBtn.textContent = "Downloading...";
+    try {
+      const blob = await ensureCardPreview();
+      if (!blob) throw new Error("Failed to export ID card PNG.");
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `actual-metaverse-id-${pendingPlayerId}.png`;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      cardDownloaded = true;
+      showPanel("ready");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate ID card PNG.");
+      downloadCardBtn.textContent = "Download PNG";
+      downloadCardBtn.disabled = false;
+    } finally {
+      await refreshActionStates();
+    }
+  });
+
+  function markHomepageRegistered() {
+    openBtn.innerHTML =
+      '<span>Registered</span><svg class="check-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 8.5L6.3 11.8L13 4.5"></path></svg>';
+    openBtn.classList.add("is-registered");
+    openBtn.disabled = true;
+  }
+
+  if (readyCloseBtn) {
+    readyCloseBtn.addEventListener("click", () => {
+      sessionStorage.removeItem(HUB_TOKEN_KEY);
+      sessionStorage.removeItem(HUB_KEY_KEY);
+      window.dispatchEvent(new Event("am:stats-refresh"));
+      markHomepageRegistered();
+      closeModal();
+    });
+  }
+
+  if (readyHubLink) {
+    readyHubLink.addEventListener("click", () => {
+      if (lastAuthResult?.token || lastAuthResult?.sessionToken) {
+        sessionStorage.setItem(HUB_TOKEN_KEY, lastAuthResult.token || lastAuthResult.sessionToken);
+      }
+      if (pendingNewCode) {
+        sessionStorage.setItem(HUB_KEY_KEY, pendingNewCode);
+      }
+      sessionStorage.setItem("am_hub_logo_intro", "1");
+    });
+  }
+  restoreEnterBtn.addEventListener("click", () => submitAuth("login", restoreEnterBtn, "Enter Hub"));
 }

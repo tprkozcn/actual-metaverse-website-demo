@@ -84,8 +84,12 @@
     heroTitle.style.textShadow = `0 18px 60px rgba(6, 7, 10, ${(0.78 * (1 - easeY * 0.7)).toFixed(3)})`;
 
     if (heroSubtitle) {
-      const subFade = Math.max(0, 1 - p * 2.8);
-      heroSubtitle.style.opacity = subFade.toFixed(3);
+      if (p > 0) {
+        const subFade = Math.max(0, 1 - p * 2.8);
+        heroSubtitle.style.opacity = subFade.toFixed(3);
+      } else {
+        heroSubtitle.style.opacity = "";
+      }
       heroSubtitle.style.transform = `translate3d(${titleMetrics.subX.toFixed(2)}px, ${(titleMetrics.subY - p * 24).toFixed(2)}px, 0)`;
     }
   }

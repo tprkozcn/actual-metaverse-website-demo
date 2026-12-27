@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <title>actual-metaverse · Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@200;300;400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css?v=20">
+</head>
+<body>
+  <div class="hub-app">
+    <header class="hub-header">
+      <a class="header-brand" href="../">actual-metaverse</a>
+    </header>
+
+    <aside class="sidebar">
+      <nav class="nav" id="sidebar-nav" aria-label="Hub menu" hidden>
+        <button type="button" class="nav-item is-active" data-view="map">World Map</button>
+        <button type="button" class="nav-item" data-view="identity">Identity</button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button type="button" class="sidebar-logout" id="logout-btn" hidden>Sign Out</button>
+        <div class="player-badge" id="session-pill" hidden>
+          <span class="player-badge-label">Logged in as:</span>
+          <span class="mono player-badge-id" id="pill-player-id">-</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="stage-main">
+      <section class="view-map" id="map-view" data-view="map" hidden>
+        <div class="map-card" id="map-viewport">
+          <canvas class="world-map-canvas" id="world-map-canvas" aria-label="World Map"></canvas>
+          <div class="map-meta" id="map-meta" aria-hidden="true">1.0×</div>
+        </div>
+      </section>
+
+      <section class="view-identity" id="identity-view" data-view="identity" hidden>
+        <div class="download-rows" id="card-preview-col">
+          <div class="download-row-box">
+            <span class="download-row-label">Download your ID in .txt</span>
+            <button type="button" class="pill-btn pill-btn-solid" id="hub-download-txt">Download</button>
+          </div>
+          <div class="download-row-box">
+            <span class="download-row-label">Download your ID in PNG</span>
+            <button type="button" class="pill-btn pill-btn-solid" id="hub-download-png">Download</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="view-gate" id="gate-view" hidden>
+        <div class="gate-brand">actual-metaverse</div>
+        <div class="gate-shell">
+          <div class="gate-text">
+            <h2 class="gate-title">Hub session expired.</h2>
+            <p class="gate-note">Enter your identity key from the home page to access the hub.</p>
+          </div>
+          <a class="pill-btn pill-btn-solid gate-btn" href="../">Back to Home</a>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js?v=12"></script>
+</body>
+</html>
