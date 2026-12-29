@@ -1,4 +1,4 @@
-import { initWorldMap } from "./world-map.js?v=3";
+import { initWorldMap } from "./world-map.js?v=4";
 import { generateIdCardPngBlob } from "./id-card-generator.js";
 
 const HUB_API_BASE = "https://actual-metaverse-app.toprakozcanmusic.workers.dev";

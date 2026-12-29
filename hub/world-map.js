@@ -406,13 +406,8 @@ export function initWorldMap(viewport, canvas, metaEl) {
       }
 
       if (hovered) {
-        const altPart = typeof hovered.m.altM === 'number' ? ` · ${hovered.m.altM.toFixed(1)} m` : '';
-        const yawPart = (hovered.m.inJet || hovered.m.inCar) && typeof hovered.m.yawDeg === 'number'
-          ? ` · ${Math.round(hovered.dispYaw)}°`
-          : '';
-        const coordPart = `${hovered.dispLat.toFixed(5)}, ${hovered.dispLon.toFixed(5)}${altPart}${yawPart}`;
         const statePart = hovered.m.online === false ? 'OFFLINE' : 'ONLINE';
-        const label = `${hovered.m.playerId} · ${statePart} · ${coordPart}`;
+        const label = `${statePart} · ${hovered.dispLat.toFixed(5)}, ${hovered.dispLon.toFixed(5)}`;
         ctx.font = '11px "SF Mono", "JetBrains Mono", ui-monospace, monospace';
         const tw = ctx.measureText(label).width;
         const padX = 8;
