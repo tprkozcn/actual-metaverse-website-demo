@@ -130,6 +130,7 @@ function renderMapMarkers(playersData) {
       lon: p.lon,
       altM: p.altM,
       inJet: Boolean(p.inJet),
+      inCar: Boolean(p.inCar),
       yawDeg: typeof p.yawDeg === "number" ? p.yawDeg : null,
       geoLabel: p.geoLabel,
       isMe: p.isMe,

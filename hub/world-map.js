@@ -269,7 +269,7 @@ export function initWorldMap(viewport, canvas, metaEl) {
             st.curLon += (m.lon - st.curLon) * lerpT;
           }
 
-          if (m.inJet && typeof m.yawDeg === 'number') {
+          if ((m.inJet || m.inCar) && typeof m.yawDeg === 'number') {
             // 360->0 gecisinde en kisa yaydan yumusak donus
             const diff = ((targetYaw - st.curYaw + 540) % 360) - 180;
             st.curYaw = (st.curYaw + diff * Math.min(1, dtSec * 6.5) + 360) % 360;
@@ -328,6 +328,55 @@ export function initWorldMap(viewport, canvas, metaEl) {
           ctx.stroke();
 
           ctx.restore();
+        } else if (m.inCar) {
+          const haloR = 9.5 + effPulse * 3.0;
+          const grad = ctx.createRadialGradient(sx, sy, 1.0, sx, sy, haloR);
+          grad.addColorStop(0, `rgba(${haloRgb}, ${(isOnline ? (0.30 + effPulse * 0.16) : 0.22).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${haloRgb}, 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Kuzeyi (0 deg) yukari (-Y), Doguyu (90 deg) saga (+X) bakan keskin ustten vektor araba simgesi
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate((st.curYaw * Math.PI) / 180);
+
+          ctx.fillStyle = fillCol;
+          ctx.strokeStyle = '#121316';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(-3.4, -5.8);
+          ctx.quadraticCurveTo(0, -6.9, 3.4, -5.8);
+          ctx.lineTo(3.8, -2.5);
+          ctx.lineTo(3.8, 4.6);
+          ctx.quadraticCurveTo(3.6, 6.2, 2.2, 6.4);
+          ctx.lineTo(-2.2, 6.4);
+          ctx.quadraticCurveTo(-3.6, 6.2, -3.8, 4.6);
+          ctx.lineTo(-3.8, -2.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#121316';
+          ctx.beginPath();
+          ctx.moveTo(-2.4, -2.5);
+          ctx.lineTo(2.4, -2.5);
+          ctx.lineTo(2.0, -0.3);
+          ctx.lineTo(-2.0, -0.3);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(-2.1, 2.1);
+          ctx.lineTo(2.1, 2.1);
+          ctx.lineTo(2.4, 3.8);
+          ctx.lineTo(-2.4, 3.8);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.restore();
         } else {
           const haloR = 7.5 + effPulse * 3.5;
           const grad = ctx.createRadialGradient(sx, sy, 0.8, sx, sy, haloR);
@@ -358,7 +407,7 @@ export function initWorldMap(viewport, canvas, metaEl) {
 
       if (hovered) {
         const altPart = typeof hovered.m.altM === 'number' ? ` · ${hovered.m.altM.toFixed(1)} m` : '';
-        const yawPart = hovered.m.inJet && typeof hovered.m.yawDeg === 'number'
+        const yawPart = (hovered.m.inJet || hovered.m.inCar) && typeof hovered.m.yawDeg === 'number'
           ? ` · ${Math.round(hovered.dispYaw)}°`
           : '';
         const coordPart = `${hovered.dispLat.toFixed(5)}, ${hovered.dispLon.toFixed(5)}${altPart}${yawPart}`;
